@@ -1,0 +1,11 @@
+{
+  "name": "hr-collex",
+  "version": "1.0.0",
+  "description": "HR Collex Management System",
+  "scripts": {
+    "start": "powershell -ExecutionPolicy Bypass -File start.ps1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC"
+}

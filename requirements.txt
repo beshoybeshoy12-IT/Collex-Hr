@@ -1,0 +1,32 @@
+# Core
+Django==5.1.4
+djangorestframework==3.15.2
+psycopg2-binary==2.9.10
+
+# Authentication & Permissions
+djangorestframework-simplejwt==5.4.0
+
+# Background Tasks
+celery==5.4.0
+django-celery-beat==2.7.0
+django-celery-results==2.5.1
+redis==5.2.1
+
+# API Documentation
+drf-spectacular==0.28.0
+
+# Environment
+django-environ==0.11.2
+
+# Utilities
+django-filter==24.3
+django-cors-headers==4.6.0
+gunicorn==23.0.0
+
+# Dev & Testing
+pytest==8.3.4
+pytest-django==4.9.0
+factory-boy==3.3.1
+black==24.10.0
+flake8==7.1.1
+isort==5.13.2
