@@ -3,8 +3,13 @@ import type { Notification, PaginatedResponse } from "@/types";
 
 export const notificationService = {
   getNotifications: async (): Promise<PaginatedResponse<Notification>> => {
-    const { data } = await apiClient.get("/notifications/");
+    const { data } = await apiClient.get("/notifications/", { params: { page_size: 20 } });
     return data;
+  },
+
+  unreadCount: async (): Promise<number> => {
+    const { data } = await apiClient.get("/notifications/unread-count/");
+    return data.data.unread;
   },
 
   markRead: async (id: string) => {

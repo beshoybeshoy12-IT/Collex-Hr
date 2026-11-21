@@ -22,7 +22,7 @@ interface UIState {
 
 export const useUIStore = create<UIState>()(
   persist(
-    (set, get) => ({
+    (set) => ({
       sidebarOpen: true,
       sidebarCollapsed: false,
       theme: "dark",
@@ -38,6 +38,7 @@ export const useUIStore = create<UIState>()(
     }),
     {
       name: "hrms-ui",
+      skipHydration: true,
       partialize: (state) => ({
         sidebarCollapsed: state.sidebarCollapsed,
         theme: state.theme,

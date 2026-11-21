@@ -3,6 +3,7 @@ from django.contrib import admin
 from .models import (
     SalaryComponent, SalaryStructure, StructureComponent,
     EmployeeSalary, PayrollRun, Payslip, PayslipLineItem,
+    PayrollPolicy, PayrollSettings, Loan, LoanInstallment,
 )
 
 
@@ -44,3 +45,26 @@ class PayrollRunAdmin(admin.ModelAdmin):
 class PayslipAdmin(admin.ModelAdmin):
     list_display = ("employee", "payroll_run", "gross_salary", "total_deductions", "net_salary")
     inlines = [PayslipLineItemInline]
+
+
+@admin.register(PayrollPolicy)
+class PayrollPolicyAdmin(admin.ModelAdmin):
+    list_display = ("name", "is_default", "is_active", "late_penalty_mode", "apply_social_insurance", "apply_income_tax")
+    list_filter = ("is_active",)
+
+
+@admin.register(PayrollSettings)
+class PayrollSettingsAdmin(admin.ModelAdmin):
+    list_display = ("id", "insurance_employee_rate", "insurance_min_wage", "insurance_max_wage", "updated_at")
+
+
+class LoanInstallmentInline(admin.TabularInline):
+    model = LoanInstallment
+    extra = 0
+
+
+@admin.register(Loan)
+class LoanAdmin(admin.ModelAdmin):
+    list_display = ("employee", "amount", "installments_count", "start_year", "start_month", "status")
+    list_filter = ("status",)
+    inlines = [LoanInstallmentInline]

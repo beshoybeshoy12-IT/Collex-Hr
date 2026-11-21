@@ -1,22 +1,27 @@
 "use client";
 
 import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/i18n/navigation";
+import { useTranslations } from "next-intl";
 import { useAuth } from "@/hooks/use-auth";
 import type { UserRole } from "@/types";
 
 interface RoleGuardProps {
   children: React.ReactNode;
-  allowedRoles: UserRole[];
+  /** Access levels allowed in (used when `permissions` is not given). */
+  allowedRoles?: UserRole[];
+  /** Any of these permission codes lets the user in. */
+  permissions?: string[];
   fallback?: React.ReactNode;
 }
 
 /**
- * Client-side role guard component.
- * Wraps pages that require specific roles. Redirects unauthorized users.
+ * Client-side guard for pages that need a permission (or access level).
+ * The API enforces the same rules; this only avoids showing dead pages.
  */
-export function RoleGuard({ children, allowedRoles, fallback }: RoleGuardProps) {
-  const { user, isAuthenticated, isLoading, hasRole } = useAuth();
+export function RoleGuard({ children, allowedRoles, permissions, fallback }: RoleGuardProps) {
+  const { isAuthenticated, isLoading, hasRole, can } = useAuth();
+  const t = useTranslations("App");
   const router = useRouter();
 
   useEffect(() => {
@@ -37,19 +42,18 @@ export function RoleGuard({ children, allowedRoles, fallback }: RoleGuardProps) 
 
   if (!isAuthenticated) return null;
 
-  if (!hasRole(allowedRoles)) {
+  const allowed = permissions ? can(...permissions) : hasRole(allowedRoles ?? []);
+  if (!allowed) {
     return (
       <div className="flex h-[50vh] flex-col items-center justify-center gap-4">
         <div className="rounded-2xl border border-red-500/20 bg-red-500/10 p-8 text-center backdrop-blur-xl">
-          <h2 className="text-xl font-bold text-red-400">Access Denied</h2>
-          <p className="mt-2 text-sm text-slate-400">
-            You don't have permission to view this page.
-          </p>
+          <h2 className="text-xl font-bold text-red-400">{t("accessDenied")}</h2>
+          <p className="mt-2 text-sm text-slate-400">{t("accessDeniedHint")}</p>
           <button
             onClick={() => router.push("/dashboard")}
             className="mt-4 rounded-lg bg-white/5 px-4 py-2 text-sm text-white transition-colors hover:bg-white/10"
           >
-            Go to Dashboard
+            {t("goToDashboard")}
           </button>
         </div>
       </div>

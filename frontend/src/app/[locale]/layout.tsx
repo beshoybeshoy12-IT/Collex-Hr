@@ -14,7 +14,7 @@ const cairo = Cairo({
 });
 
 export const metadata: Metadata = {
-  title: "HR Collex | HRMS Dashboard",
+  title: "Collex HR",
   description:
     "Comprehensive Human Resource Management System — Employee Management, Attendance, Payroll & More",
 };
@@ -22,12 +22,15 @@ export const metadata: Metadata = {
 import { NextIntlClientProvider } from "next-intl";
 import { getMessages } from "next-intl/server";
 
+// Apply the saved light/dark choice (zustand "hrms-ui") before first paint.
+const THEME_SCRIPT = `try{if(JSON.parse(localStorage.getItem("hrms-ui")||"{}").state?.theme==="light")document.documentElement.classList.add("theme-light")}catch(e){}`;
+
 export default async function RootLayout({
   children,
   params,
 }: {
   children: React.ReactNode;
-  params: { locale: string };
+  params: Promise<{ locale: string }>;
 }) {
   const { locale } = await params;
   const messages = await getMessages();
@@ -35,6 +38,9 @@ export default async function RootLayout({
 
   return (
     <html lang={locale} dir={dir} className="dark" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <body className={`${inter.variable} ${cairo.variable} font-sans`}>
         <NextIntlClientProvider messages={messages}>
           <Providers>{children}</Providers>

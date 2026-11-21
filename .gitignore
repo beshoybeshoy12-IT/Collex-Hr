@@ -46,3 +46,10 @@ htmlcov/
 # Celery
 celerybeat-schedule
 celerybeat.pid
+backups/
+
+# Local-only
+scratch/
+logs/
+*.sqlite3
+deploy/.env

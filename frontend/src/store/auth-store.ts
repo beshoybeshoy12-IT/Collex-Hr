@@ -17,9 +17,13 @@ interface AuthState {
   clearAuth: () => void;
   setLoading: (loading: boolean) => void;
 
-  // Role checks
+  // Access checks
   hasRole: (roles: UserRole[]) => boolean;
+  /** True if the user holds any of the permission codes (Super Admins hold all). */
+  can: (...codes: string[]) => boolean;
+  /** Access level: Super Admin or back office. */
   isHROrAbove: () => boolean;
+  /** Oversees other employees: team managers or back office. */
   isManagerOrAbove: () => boolean;
 }
 
@@ -43,20 +47,28 @@ export const useAuthStore = create<AuthState>()(
         return user ? roles.includes(user.role) : false;
       },
 
+      can: (...codes) => {
+        const { user } = get();
+        if (!user) return false;
+        if (user.role === "SUPER_ADMIN") return true;
+        const perms = user.permissions ?? [];
+        return codes.some((c) => perms.includes(c));
+      },
+
       isHROrAbove: () => {
         const { user } = get();
         return user ? ["SUPER_ADMIN", "HR_MANAGER"].includes(user.role) : false;
       },
 
       isManagerOrAbove: () => {
-        const { user } = get();
-        return user
-          ? ["SUPER_ADMIN", "HR_MANAGER", "DEPT_MANAGER"].includes(user.role)
-          : false;
+        const { user, can } = get();
+        return user ? ["SUPER_ADMIN", "HR_MANAGER"].includes(user.role) || can("team.members.view") : false;
       },
     }),
     {
       name: "hrms-auth",
+      // Rehydrated after mount (Providers) so the first render matches the server HTML
+      skipHydration: true,
       partialize: (state) => ({
         user: state.user,
         isAuthenticated: state.isAuthenticated,

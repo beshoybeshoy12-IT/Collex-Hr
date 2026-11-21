@@ -10,8 +10,9 @@ import axios, {
   AxiosError,
   InternalAxiosRequestConfig,
 } from "axios";
+import { localizedPath } from "@/i18n/navigation";
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
+export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
 
 // ─── Create Axios Instance ───────────────────────────────────────────────────
 
@@ -51,13 +52,17 @@ const clearTokens = () => {
   document.cookie = "access_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
 };
 
-// ─── Request Interceptor — Attach JWT ────────────────────────────────────────
+// ─── Request Interceptor — Attach JWT and the UI language ─────────────────────
 
 apiClient.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
     const token = getAccessToken();
     if (token && config.headers) {
       config.headers.Authorization = `Bearer ${token}`;
+    }
+    // error messages come back in the language the dashboard is shown in
+    if (typeof document !== "undefined" && config.headers) {
+      config.headers["Accept-Language"] = document.documentElement.lang === "en" ? "en" : "ar";
     }
     return config;
   },
@@ -115,7 +120,7 @@ apiClient.interceptors.response.use(
     if (!refreshToken) {
       clearTokens();
       if (typeof window !== "undefined") {
-        window.location.href = "/login";
+        window.location.href = localizedPath("/login");
       }
       return Promise.reject(error);
     }
@@ -137,7 +142,7 @@ apiClient.interceptors.response.use(
       processQueue(refreshError as AxiosError, null);
       clearTokens();
       if (typeof window !== "undefined") {
-        window.location.href = "/login";
+        window.location.href = localizedPath("/login");
       }
       return Promise.reject(refreshError);
     } finally {

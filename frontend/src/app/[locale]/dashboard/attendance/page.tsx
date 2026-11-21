@@ -1,245 +1,272 @@
 "use client";
 
-/**
- * Attendance Dashboard Page
- *
- * Displays:
- *  1. Stat cards (Present, Late, Absent, Avg Work Hours)
- *  2. Recharts visualizations (Trend, Status Donut)
- *  3. Full data table with search, sort, pagination, and status badges
- *
- * Data fetching: TanStack Query (useAttendanceRecords hook)
- * The demo includes sample data for immediate visual preview.
- */
-
 import { useState } from "react";
-import { StatCard } from "@/components/dashboard/stat-card";
-import {
-  AttendanceTrendChart,
-  AttendanceStatusChart,
-  DepartmentHeadcountChart,
-} from "@/components/dashboard/attendance-charts";
-import { attendanceColumns } from "@/components/dashboard/attendance-columns";
-import { DataTable } from "@/components/ui/data-table";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocale, useTranslations } from "next-intl";
+import { Clock, Pencil, Smartphone } from "lucide-react";
+import { PageHeader, StatusBadge } from "@/components/common/page";
+import { PagedTable, type Column } from "@/components/common/paged-table";
+import { PeriodExport } from "@/components/common/download-buttons";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import type { AttendanceRecord } from "@/types";
-import {
-  Users,
-  Clock,
-  AlertTriangle,
-  Timer,
-  Download,
-  RefreshCw,
-  CalendarDays,
-} from "lucide-react";
-import { useTranslations } from "next-intl";
+import { Input } from "@/components/ui/input";
+import { DateInput } from "@/components/ui/date-input";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { Field, FormError, Select, Textarea } from "@/components/ui/form";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { attendanceService } from "@/services/attendance";
+import { orgService } from "@/services/org";
+import { useAuth } from "@/hooks/use-auth";
+import { apiErrorMessage } from "@/lib/api-error";
+import { formatDate, formatTime, num } from "@/lib/utils";
 
-// ─── Sample Data (replaced by TanStack Query in production) ──────────────────
+/** YYYY-MM-DD in local time (toISOString would shift to UTC). */
+const localDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+import type { AttendanceRecord, MobilePunch } from "@/types";
+import { DateTimeInput } from "@/components/ui/time-input";
 
-const sampleAttendanceData: AttendanceRecord[] = [
-  {
-    id: "1", employee: "e1", employee_name: "Ahmed Hassan", employee_code: "EMP-0001",
-    date: "2026-05-10", first_check_in: "2026-05-10T08:55:00Z", last_check_out: "2026-05-10T17:10:00Z",
-    total_break_minutes: 60, total_work_hours: 7.25, overtime_hours: 0, status: "PRESENT",
-    is_late_entry: false, late_entry_minutes: 0, is_early_exit: false, early_exit_minutes: 0,
-    remarks: "", is_manually_adjusted: false,
-  },
-  {
-    id: "2", employee: "e2", employee_name: "Sara Mohamed", employee_code: "EMP-0002",
-    date: "2026-05-10", first_check_in: "2026-05-10T09:32:00Z", last_check_out: "2026-05-10T17:05:00Z",
-    total_break_minutes: 45, total_work_hours: 6.8, overtime_hours: 0, status: "LATE",
-    is_late_entry: true, late_entry_minutes: 32, is_early_exit: false, early_exit_minutes: 0,
-    remarks: "Late arrival: 32 minutes after grace period.", is_manually_adjusted: false,
-  },
-  {
-    id: "3", employee: "e3", employee_name: "Omar Khalil", employee_code: "EMP-0003",
-    date: "2026-05-10", first_check_in: null, last_check_out: null,
-    total_break_minutes: 0, total_work_hours: 0, overtime_hours: 0, status: "ABSENT",
-    is_late_entry: false, late_entry_minutes: 0, is_early_exit: false, early_exit_minutes: 0,
-    remarks: "Auto-marked absent", is_manually_adjusted: false,
-  },
-  {
-    id: "4", employee: "e4", employee_name: "Fatima Ali", employee_code: "EMP-0004",
-    date: "2026-05-10", first_check_in: "2026-05-10T08:45:00Z", last_check_out: "2026-05-10T18:30:00Z",
-    total_break_minutes: 60, total_work_hours: 8.75, overtime_hours: 0.75, status: "PRESENT",
-    is_late_entry: false, late_entry_minutes: 0, is_early_exit: false, early_exit_minutes: 0,
-    remarks: "", is_manually_adjusted: false,
-  },
-  {
-    id: "5", employee: "e5", employee_name: "Youssef Nabil", employee_code: "EMP-0005",
-    date: "2026-05-10", first_check_in: null, last_check_out: null,
-    total_break_minutes: 0, total_work_hours: 0, overtime_hours: 0, status: "ON_LEAVE",
-    is_late_entry: false, late_entry_minutes: 0, is_early_exit: false, early_exit_minutes: 0,
-    remarks: "Annual leave approved", is_manually_adjusted: false,
-  },
-  {
-    id: "6", employee: "e6", employee_name: "Layla Ibrahim", employee_code: "EMP-0006",
-    date: "2026-05-10", first_check_in: "2026-05-10T08:50:00Z", last_check_out: "2026-05-10T17:00:00Z",
-    total_break_minutes: 60, total_work_hours: 7.17, overtime_hours: 0, status: "PRESENT",
-    is_late_entry: false, late_entry_minutes: 0, is_early_exit: false, early_exit_minutes: 0,
-    remarks: "", is_manually_adjusted: false,
-  },
-  {
-    id: "7", employee: "e7", employee_name: "Khaled Mansour", employee_code: "EMP-0007",
-    date: "2026-05-10", first_check_in: "2026-05-10T09:20:00Z", last_check_out: "2026-05-10T14:00:00Z",
-    total_break_minutes: 30, total_work_hours: 4.17, overtime_hours: 0, status: "HALF_DAY",
-    is_late_entry: true, late_entry_minutes: 20, is_early_exit: true, early_exit_minutes: 180,
-    remarks: "Left early for medical appointment", is_manually_adjusted: true,
-  },
-  {
-    id: "8", employee: "e8", employee_name: "Nour El-Din", employee_code: "EMP-0008",
-    date: "2026-05-10", first_check_in: "2026-05-10T07:30:00Z", last_check_out: "2026-05-10T19:00:00Z",
-    total_break_minutes: 60, total_work_hours: 10.5, overtime_hours: 2.5, status: "PRESENT",
-    is_late_entry: false, late_entry_minutes: 0, is_early_exit: false, early_exit_minutes: 0,
-    remarks: "", is_manually_adjusted: false,
-  },
-  {
-    id: "9", employee: "e9", employee_name: "Amira Saeed", employee_code: "EMP-0009",
-    date: "2026-05-10", first_check_in: "2026-05-10T08:58:00Z", last_check_out: "2026-05-10T17:15:00Z",
-    total_break_minutes: 55, total_work_hours: 7.37, overtime_hours: 0, status: "PRESENT",
-    is_late_entry: false, late_entry_minutes: 0, is_early_exit: false, early_exit_minutes: 0,
-    remarks: "", is_manually_adjusted: false,
-  },
-  {
-    id: "10", employee: "e10", employee_name: "Tamer Reda", employee_code: "EMP-0010",
-    date: "2026-05-10", first_check_in: "2026-05-10T10:05:00Z", last_check_out: "2026-05-10T16:45:00Z",
-    total_break_minutes: 60, total_work_hours: 5.67, overtime_hours: 0, status: "LATE",
-    is_late_entry: true, late_entry_minutes: 65, is_early_exit: true, early_exit_minutes: 15,
-    remarks: "Late arrival: 65 minutes after grace period.", is_manually_adjusted: false,
-  },
-];
+const PAGE_SIZE = 25;
+const STATUSES = ["PRESENT", "LATE", "ABSENT", "HALF_DAY", "ON_LEAVE", "ON_MISSION", "HOLIDAY", "WEEKEND"];
 
-export default function AttendanceDashboardPage() {
-  const t = useTranslations("Attendance");
-  const tCommon = useTranslations("Common");
-  const [isRefreshing, setIsRefreshing] = useState(false);
+function toLocalInput(iso: string | null) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 
-  // In production, replace with:
-  // const { data, isLoading, refetch } = useAttendanceRecords({ page_size: 25 });
-  const data = sampleAttendanceData;
-  const isLoading = false;
+export default function AttendancePage() {
+  const t = useTranslations("App");
+  const locale = useLocale();
+  const tStatus = useTranslations("Status");
+  const { can } = useAuth();
+  const oversees = can("attendance.records.view", "team.members.view");
+  const [page, setPage] = useState(1);
+  const [filters, setFilters] = useState({ from_date: "", to_date: "", status: "", search: "" });
+  const [editing, setEditing] = useState<AttendanceRecord | null>(null);
 
-  const presentCount = data.filter((r) => r.status === "PRESENT").length;
-  const lateCount = data.filter((r) => r.status === "LATE").length;
-  const absentCount = data.filter((r) => r.status === "ABSENT").length;
-  const avgHours = data.filter((r) => r.total_work_hours > 0).length > 0
-    ? (data.reduce((sum, r) => sum + r.total_work_hours, 0) /
-       data.filter((r) => r.total_work_hours > 0).length).toFixed(1)
-    : "0";
+  const { data, isLoading } = useQuery({
+    queryKey: ["attendance", page, filters],
+    queryFn: () =>
+      attendanceService.getRecords({
+        page,
+        page_size: PAGE_SIZE,
+        from_date: filters.from_date || undefined,
+        to_date: filters.to_date || undefined,
+        status: filters.status || undefined,
+        search: filters.search || undefined,
+        ordering: "-date",
+      }),
+  });
 
-  const handleRefresh = () => {
-    setIsRefreshing(true);
-    setTimeout(() => setIsRefreshing(false), 1500);
+  const setFilter = (key: keyof typeof filters, value: string) => {
+    setFilters((f) => ({ ...f, [key]: value }));
+    setPage(1);
   };
+
+
+  const columns: Column<AttendanceRecord>[] = [
+    {
+      key: "employee",
+      header: t("employee"),
+      render: (r) => (
+        <div>
+          <p className="font-medium text-white">{r.employee_name}</p>
+          <p className="text-xs text-slate-500">{r.employee_code} · {r.department_name}</p>
+        </div>
+      ),
+    },
+    { key: "date", header: t("date"), render: (r) => formatDate(r.date) },
+    {
+      key: "in",
+      header: t("checkIn"),
+      render: (r) => (
+        <span className={r.first_check_in ? "text-emerald-400" : "text-slate-600"}>
+          {formatTime(r.first_check_in)} {r.check_in_source === "MOBILE" && <Smartphone className="inline h-3 w-3" />}
+        </span>
+      ),
+    },
+    {
+      key: "out",
+      header: t("checkOut"),
+      render: (r) => <span className={r.last_check_out ? "text-sky-400" : "text-slate-600"}>{formatTime(r.last_check_out)}</span>,
+    },
+    { key: "hours", header: t("workHours"), render: (r) => (num(r.total_work_hours) > 0 ? `${num(r.total_work_hours).toFixed(1)}h` : "—") },
+    {
+      key: "ot",
+      header: t("overtime"),
+      render: (r) => (num(r.overtime_hours) > 0 ? <span className="text-violet-400">+{num(r.overtime_hours).toFixed(1)}h</span> : "—"),
+    },
+    {
+      key: "late",
+      header: t("late"),
+      render: (r) => (r.is_late_entry ? <span className="text-amber-400">+{r.late_entry_minutes}m</span> : "—"),
+    },
+    { key: "status", header: t("status"), render: (r) => <StatusBadge status={r.status} /> },
+    ...(can("attendance.records.edit")
+      ? [
+          {
+            key: "edit",
+            header: "",
+            render: (r: AttendanceRecord) => (
+              <Button variant="ghost" size="icon" onClick={() => setEditing(r)} aria-label={t("edit")}>
+                <Pencil className="h-4 w-4" />
+              </Button>
+            ),
+          },
+        ]
+      : []),
+  ];
 
   return (
     <div className="space-y-8">
-      {/* ─── Page Header ──────────────────────────────────────────────── */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="flex items-center gap-3">
-            <div className="rounded-xl bg-violet-500/15 p-2.5">
-              <Clock className="h-6 w-6 text-violet-400" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold text-white">{t("dashboardTitle")}</h1>
-              <p className="text-sm text-slate-400">
-                {t("dashboardSubtitle")}
-              </p>
-            </div>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <Badge variant="info" className="px-3 py-1">
-            <CalendarDays className="mr-1.5 h-3 w-3" />
-            May 10, 2026
-          </Badge>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleRefresh}
-            className={isRefreshing ? "animate-pulse" : ""}
-          >
-            <RefreshCw className={`me-2 h-3.5 w-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
-            {t("sync")}
-          </Button>
-          <Button variant="outline" size="sm">
-            <Download className="me-2 h-3.5 w-3.5" />
-            {tCommon("export")}
-          </Button>
-        </div>
-      </div>
-
-      {/* ─── Stat Cards ───────────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard
-          title={t("presentToday")}
-          value={presentCount}
-          subtitle={`${((presentCount / data.length) * 100).toFixed(0)}% ${t("attendanceRate")}`}
-          icon={Users}
-          color="emerald"
-          trend={{ value: 3.2, isPositive: true }}
+      <PageHeader
+        title={t("attendance")}
+        subtitle={t("attendanceSubtitle")}
+        icon={Clock}
+      />
+      {can("reports.analytics.view", "attendance.records.view", "team.members.view") && (
+        <PeriodExport
+          label={t("attendanceReport")}
+          csv
+          initialFrom={localDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1))}
+          initialTo={localDate(new Date())}
+          onExport={(from, to, output) => orgService.attendanceReport(from, to, output, locale)}
         />
-        <StatCard
-          title={t("lateArrivals")}
-          value={lateCount}
-          subtitle={t("gracePeriod")}
-          icon={AlertTriangle}
-          color="amber"
-          trend={{ value: 8.5, isPositive: false }}
-        />
-        <StatCard
-          title={t("absentToday")}
-          value={absentCount}
-          subtitle={t("autoMarked")}
-          icon={Clock}
-          color="rose"
-        />
-        <StatCard
-          title={t("avgWorkHours")}
-          value={`${avgHours}h`}
-          subtitle={t("excludingBreaks")}
-          icon={Timer}
-          color="violet"
-          trend={{ value: 1.5, isPositive: true }}
-        />
-      </div>
+      )}
 
-      {/* ─── Charts ───────────────────────────────────────────────────── */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-        <div className="lg:col-span-2">
-          <AttendanceTrendChart />
-        </div>
-        <AttendanceStatusChart />
-      </div>
+      <Tabs defaultValue="records">
+        {oversees && (
+          <TabsList className="mb-4 bg-slate-900/60">
+            <TabsTrigger value="records">{t("attendanceRecords")}</TabsTrigger>
+            <TabsTrigger value="punches">{t("mobilePunches")}</TabsTrigger>
+          </TabsList>
+        )}
+        <TabsContent value="records">
+          <Card>
+            <CardHeader>
+              <div className="grid gap-3 sm:grid-cols-4">
+                <Input placeholder={t("searchEmployee")} value={filters.search} onChange={(e) => setFilter("search", e.target.value)} />
+                <DateInput value={filters.from_date} onChange={(v) => setFilter("from_date", v)} aria-label={t("from")} />
+                <DateInput value={filters.to_date} onChange={(v) => setFilter("to_date", v)} aria-label={t("to")} />
+                <Select value={filters.status} onChange={(e) => setFilter("status", e.target.value)}>
+                  <option value="">{t("allStatuses")}</option>
+                  {STATUSES.map((s) => (
+                    <option key={s} value={s}>{tStatus(s)}</option>
+                  ))}
+                </Select>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <PagedTable
+                columns={columns}
+                rows={data?.results ?? []}
+                count={data?.count ?? 0}
+                page={page}
+                pageSize={PAGE_SIZE}
+                onPageChange={setPage}
+                isLoading={isLoading}
+              />
+            </CardContent>
+          </Card>
+        </TabsContent>
+        {oversees && (
+          <TabsContent value="punches">
+            <MobilePunchesCard />
+          </TabsContent>
+        )}
+      </Tabs>
 
-      {/* ─── Data Table ───────────────────────────────────────────────── */}
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <div>
-              <CardTitle>{t("attendanceRecords")}</CardTitle>
-              <p className="mt-1 text-sm text-slate-400">
-                {t("logsDesc")}
-              </p>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent>
-          <DataTable
-            columns={attendanceColumns(t, tCommon)}
-            data={data}
-            searchPlaceholder={t("searchBy")}
-            pageSize={10}
-            isLoading={isLoading}
-          />
-        </CardContent>
-      </Card>
-
-      {/* ─── Department Headcount ─────────────────────────────────────── */}
-      <DepartmentHeadcountChart />
+      {editing && <EditAttendanceDialog record={editing} onClose={() => setEditing(null)} />}
     </div>
+  );
+}
+
+function MobilePunchesCard() {
+  const t = useTranslations("App");
+  const [page, setPage] = useState(1);
+  const [result, setResult] = useState("");
+  const { data, isLoading } = useQuery({
+    queryKey: ["mobile-punches", page, result],
+    queryFn: () => orgService.mobilePunches({ page, page_size: PAGE_SIZE, result: result || undefined }),
+  });
+  const columns: Column<MobilePunch>[] = [
+    { key: "emp", header: t("employee"), render: (p) => <span className="font-medium text-white">{p.employee_name}</span> },
+    { key: "time", header: t("time"), render: (p) => `${formatDate(p.timestamp)} ${formatTime(p.timestamp)}` },
+    { key: "type", header: t("type"), render: (p) => (p.punch_type === "CHECK_IN" ? t("checkIn") : t("checkOut")) },
+    { key: "result", header: t("result"), render: (p) => <StatusBadge status={p.result} /> },
+    { key: "where", header: t("location"), render: (p) => p.location_name ?? (p.distance_meters != null ? `${Math.round(p.distance_meters)} m` : "—") },
+    { key: "why", header: t("reason"), render: (p) => <span className="text-xs text-slate-400">{p.rejection_message || "—"}</span> },
+  ];
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex items-center justify-between gap-4">
+          <CardTitle>{t("mobilePunches")}</CardTitle>
+          <Select value={result} onChange={(e) => { setResult(e.target.value); setPage(1); }} className="w-44">
+            <option value="">{t("all")}</option>
+            <option value="ACCEPTED">{t("accepted")}</option>
+            <option value="REJECTED">{t("rejected")}</option>
+          </Select>
+        </div>
+      </CardHeader>
+      <CardContent>
+        <PagedTable columns={columns} rows={data?.results ?? []} count={data?.count ?? 0} page={page} pageSize={PAGE_SIZE} onPageChange={setPage} isLoading={isLoading} />
+      </CardContent>
+    </Card>
+  );
+}
+
+function EditAttendanceDialog({ record, onClose }: { record: AttendanceRecord; onClose: () => void }) {
+  const t = useTranslations("App");
+  const tStatus = useTranslations("Status");
+  const qc = useQueryClient();
+  const [checkIn, setCheckIn] = useState(toLocalInput(record.first_check_in));
+  const [checkOut, setCheckOut] = useState(toLocalInput(record.last_check_out));
+  const [status, setStatus] = useState("");
+  const [remarks, setRemarks] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const mutation = useMutation({
+    mutationFn: () =>
+      attendanceService.updateRecord(record.id, {
+        first_check_in: checkIn ? new Date(checkIn).toISOString() : undefined,
+        last_check_out: checkOut ? new Date(checkOut).toISOString() : undefined,
+        status: (status || undefined) as AttendanceRecord["status"] | undefined,
+        remarks: remarks || undefined,
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["attendance"] });
+      onClose();
+    },
+    onError: (e) => setError(apiErrorMessage(e)),
+  });
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent title={t("editAttendance")} description={`${record.employee_name} · ${formatDate(record.date)}`}>
+        <div className="space-y-4">
+          <FormError message={error} />
+          <Field label={t("checkIn")}>
+            <DateTimeInput value={checkIn} onChange={setCheckIn} />
+          </Field>
+          <Field label={t("checkOut")}>
+            <DateTimeInput value={checkOut} onChange={setCheckOut} />
+          </Field>
+          <Field label={t("overrideStatus")} hint={t("overrideStatusHint")}>
+            <Select value={status} onChange={(e) => setStatus(e.target.value)}>
+              <option value="">{t("automatic")}</option>
+              {STATUSES.map((s) => <option key={s} value={s}>{tStatus(s)}</option>)}
+            </Select>
+          </Field>
+          <Field label={t("remarks")}>
+            <Textarea value={remarks} onChange={(e) => setRemarks(e.target.value)} />
+          </Field>
+          <Button className="w-full" onClick={() => mutation.mutate()} disabled={mutation.isPending}>
+            {t("save")}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }

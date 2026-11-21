@@ -1,0 +1,26 @@
+# Django API (also used for the Celery worker and beat).
+FROM python:3.13-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    DJANGO_SETTINGS_MODULE=config.settings.production
+
+# Arabic-capable fonts for the PDFs (payslips, certificates, request forms)
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends fonts-noto-core fonts-dejavu-core \
+ && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt "psycopg2-binary==2.9.10"
+
+COPY apps ./apps
+COPY config ./config
+COPY manage.py .
+COPY deploy/entrypoint.sh /entrypoint.sh
+RUN sed -i 's/\r$//' /entrypoint.sh && chmod +x /entrypoint.sh && mkdir -p /app/media /app/staticfiles /app/logs \
+ && useradd --uid 1000 --create-home hr && chown -R hr /app
+USER hr
+
+ENTRYPOINT ["/entrypoint.sh"]
+CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "3", "--timeout", "120", "--access-logfile", "-"]

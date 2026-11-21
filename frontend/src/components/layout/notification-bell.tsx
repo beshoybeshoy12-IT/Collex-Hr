@@ -1,11 +1,10 @@
 "use client";
 
-import React, { useState } from "react";
+import React from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { notificationService } from "@/services/notifications";
 import { 
   Bell, 
-  CheckCheck, 
   Circle,
   ExternalLink,
   Inbox
@@ -17,8 +16,7 @@ import {
   DropdownMenuTrigger,
   DropdownMenuSeparator
 } from "@/components/ui/dropdown-menu";
-import { Badge } from "@/components/ui/badge";
-import Link from "next/link";
+import { Link } from "@/i18n/navigation";
 import { formatDistanceToNow } from "date-fns";
 import { useTranslations } from "next-intl";
 
@@ -56,7 +54,7 @@ export function NotificationBell() {
         <button className="relative rounded-full p-2 text-slate-400 transition-colors hover:bg-slate-800 hover:text-white">
           <Bell className="h-5 w-5" />
           {unreadCount > 0 && (
-            <span className="absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-red-500 text-[10px] font-bold text-white ring-2 ring-slate-900">
+            <span className="on-accent absolute end-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-red-500 text-[10px] font-bold text-white ring-2 ring-slate-900">
               {unreadCount > 9 ? "9+" : unreadCount}
             </span>
           )}

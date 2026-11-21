@@ -1,61 +1,70 @@
 "use client";
 
-import { StatCard } from "@/components/dashboard/stat-card";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { DataTable } from "@/components/ui/data-table";
-import { RoleGuard } from "@/components/auth/role-guard";
-import type { ColumnDef } from "@tanstack/react-table";
-import type { PayrollRun } from "@/types";
-import { Wallet, DollarSign, TrendingUp, FileText, Play } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { CalendarRange, FileText, HandCoins, Layers, Receipt, Scale, Wallet, type LucideIcon } from "lucide-react";
+import { PageHeader } from "@/components/common/page";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { RunsTab } from "@/components/payroll/runs-tab";
+import { AllPayslipsTab, MyPayslipsTab } from "@/components/payroll/payslips-tab";
+import { PoliciesTab } from "@/components/payroll/policies-tab";
+import { ElementsTab } from "@/components/payroll/elements-tab";
+import { LoansTab } from "@/components/payroll/loans-tab";
+import { useAuth } from "@/hooks/use-auth";
 
-const statusVariant: Record<string, "success" | "warning" | "danger" | "info" | "neutral" | "default"> = {
-  DRAFT: "neutral", PROCESSING: "warning", COMPLETED: "info",
-  APPROVED: "success", PAID: "success", CANCELLED: "danger",
-};
+type Tab = { value: string; label: string; icon: LucideIcon; perms?: string[]; Component: () => React.ReactNode };
 
-const columns: ColumnDef<PayrollRun>[] = [
-  { accessorKey: "title", header: "Title", cell: ({ row }) => <span className="font-medium text-white">{row.getValue("title")}</span> },
-  { accessorKey: "year", header: "Year" },
-  { accessorKey: "month", header: "Month", cell: ({ row }) => <span>{new Date(0, (row.getValue("month") as number) - 1).toLocaleString("en", { month: "long" })}</span> },
-  { accessorKey: "employee_count", header: "Employees" },
-  { accessorKey: "total_net", header: "Net Total", cell: ({ row }) => <span className="font-mono text-emerald-400">${Number(row.getValue("total_net")).toLocaleString()}</span> },
-  { accessorKey: "status", header: "Status", cell: ({ row }) => { const s = row.getValue("status") as string; return <Badge variant={statusVariant[s] || "neutral"}>{s}</Badge>; } },
+
+
+// Order follows the monthly cycle: rules → salary elements → advances → run → payslips
+const HR_TABS: Tab[] = [
+  { value: "runs", label: "payrollRuns", icon: CalendarRange, perms: ["payroll.runs.view"], Component: RunsTab },
+  { value: "slips", label: "allPayslips", icon: FileText, perms: ["payroll.payslips.view"], Component: AllPayslipsTab },
+  { value: "policies", label: "payrollPolicies", icon: Scale, perms: ["payroll.policies.manage"], Component: PoliciesTab },
+  { value: "elements", label: "salaryElements", icon: Layers, perms: ["payroll.elements.manage"], Component: ElementsTab },
+  { value: "loans", label: "loans", icon: HandCoins, perms: ["payroll.loans.manage"], Component: LoansTab },
 ];
-
-const sampleRuns: PayrollRun[] = [
-  { id: "1", title: "Payroll - 2026-04", year: 2026, month: 4, status: "PAID", total_gross: 520000, total_deductions: 95000, total_net: 425000, employee_count: 245, processed_by_name: "Admin" },
-  { id: "2", title: "Payroll - 2026-03", year: 2026, month: 3, status: "PAID", total_gross: 515000, total_deductions: 93000, total_net: 422000, employee_count: 240, processed_by_name: "Admin" },
-  { id: "3", title: "Payroll - 2026-05", year: 2026, month: 5, status: "DRAFT", total_gross: 0, total_deductions: 0, total_net: 0, employee_count: 0, processed_by_name: null },
-];
+const MINE: Tab = { value: "mine", label: "myPayslips", icon: Receipt, Component: MyPayslipsTab };
 
 export default function PayrollPage() {
+  const t = useTranslations("App");
+  const { user, can } = useAuth();
+  const staffTabs = HR_TABS.filter((tab) => can(...(tab.perms ?? [])));
+  const hr = staffTabs.length > 0;
+  const tabs = [...staffTabs, ...(user?.employee_id ? [MINE] : [])];
+
   return (
-    <RoleGuard allowedRoles={["SUPER_ADMIN", "HR_MANAGER"]}>
-      <div className="space-y-8">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold text-white">Payroll</h1>
-            <p className="mt-1 text-sm text-slate-400">Salary processing & payslip management</p>
+    <div className="space-y-6">
+      <PageHeader title={t("payroll")} subtitle={t(hr ? "payrollSubtitleHr" : "payrollSubtitle")} icon={Wallet} />
+      {tabs.length <= 1 ? (
+        tabs[0] ? <OnlyTab tab={tabs[0]} /> : null
+      ) : (
+        <Tabs key={tabs[0]?.value} defaultValue={tabs[0]?.value}>
+          <div className="-mx-1 overflow-x-auto px-1 pb-1">
+            <TabsList className="flex h-auto w-max min-w-full justify-start gap-1 rounded-xl border border-white/[0.06] bg-slate-900/60 p-1.5">
+              {tabs.map(({ value, label, icon: Icon }) => (
+                <TabsTrigger
+                  key={value}
+                  value={value}
+                  className="gap-2 rounded-lg px-4 py-2 text-slate-400 hover:bg-white/[0.04] hover:text-slate-200 data-[state=active]:bg-violet-600 data-[state=active]:text-white data-[state=active]:on-accent data-[state=active]:shadow-lg data-[state=active]:shadow-violet-900/40 dark:data-[state=active]:bg-violet-600 dark:data-[state=active]:text-white data-[state=active]:on-accent"
+                >
+                  <Icon className="h-4 w-4" />
+                  {t(label)}
+                </TabsTrigger>
+              ))}
+            </TabsList>
           </div>
-          <Button><Play className="mr-2 h-4 w-4" />Generate Payroll</Button>
-        </div>
-
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-          <StatCard title="Monthly Payroll" value="$425K" icon={Wallet} color="violet" trend={{ value: 2.1, isPositive: true }} />
-          <StatCard title="Avg. Salary" value="$1,735" icon={DollarSign} color="emerald" />
-          <StatCard title="Total Deductions" value="$95K" icon={TrendingUp} color="amber" />
-          <StatCard title="Payslips Generated" value={245} icon={FileText} color="sky" />
-        </div>
-
-        <Card>
-          <CardHeader><CardTitle>Payroll Runs</CardTitle></CardHeader>
-          <CardContent>
-            <DataTable columns={columns} data={sampleRuns} searchPlaceholder="Search payroll runs..." pageSize={10} />
-          </CardContent>
-        </Card>
-      </div>
-    </RoleGuard>
+          {tabs.map(({ value, Component }) => (
+            <TabsContent key={value} value={value} className="mt-5">
+              <Component />
+            </TabsContent>
+          ))}
+        </Tabs>
+      )}
+    </div>
   );
+}
+
+function OnlyTab({ tab }: { tab: Tab }) {
+  const Component = tab.Component;
+  return <Component />;
 }

@@ -1,0 +1,98 @@
+# Collex HR on one server.
+#   cd deploy && cp .env.example .env   (fill it in)
+#   docker compose up -d --build
+# Nothing listens on a public port: Cloudflare Tunnel (cloudflared) carries
+#   app.<domain> → web:3000   and   api.<domain> → proxy:80
+
+name: collex-hr
+
+x-api: &api
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile.api
+  image: collex-hr-api
+  env_file: .env
+  environment:
+    DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+    CELERY_BROKER_URL: redis://redis:6379/0
+  volumes:
+    - media:/app/media
+    - static:/app/staticfiles
+    - logs:/app/logs
+  restart: unless-stopped
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_started
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+
+  api:
+    <<: *api
+
+  worker:
+    <<: *api
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      CELERY_BROKER_URL: redis://redis:6379/0
+      RUN_SETUP: "0"
+    command: celery -A config.celery_app worker -l info -Q celery,biometric,attendance,payroll,notifications --concurrency 2
+    depends_on: [api]
+
+  beat:
+    <<: *api
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      CELERY_BROKER_URL: redis://redis:6379/0
+      RUN_SETUP: "0"
+    command: celery -A config.celery_app beat -l info --schedule /tmp/celerybeat-schedule
+    depends_on: [api]
+
+  proxy:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - media:/app/media:ro
+      - static:/app/staticfiles:ro
+    depends_on: [api]
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+      args:
+        NEXT_PUBLIC_API_URL: https://${API_HOST}/api/v1
+    restart: unless-stopped
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CF_TUNNEL_TOKEN}
+    depends_on: [proxy, web]
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  media:
+  static:
+  logs:

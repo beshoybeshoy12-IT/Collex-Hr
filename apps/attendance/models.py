@@ -24,7 +24,18 @@ class BiometricDevice(TimeStampedModel):
     device_uid = models.CharField(max_length=50, blank=True, help_text="Internal ID of device")
     location = models.CharField(max_length=200, blank=True)
     is_active = models.BooleanField(default=True)
+    password = models.PositiveIntegerField(default=0, help_text="Device comm key (0 = none)")
+    punch_mode = models.CharField(
+        max_length=20,
+        choices=[
+            ("STATE", "Use the device's in/out state key"),
+            ("FIRST_LAST", "First punch of the day = in, later punches = out"),
+        ],
+        default="FIRST_LAST",
+        help_text="Many devices are installed without in/out keys; FIRST_LAST is the safe default.",
+    )
     last_sync_time = models.DateTimeField(null=True, blank=True)
+    last_error = models.TextField(blank=True)
     status = models.CharField(
         max_length=20,
         choices=[
@@ -45,13 +56,27 @@ class BiometricDevice(TimeStampedModel):
 
 
 class Shift(TimeStampedModel):
-    """Working shift definition."""
+    """
+    Working shift definition.
+
+    A shift whose end_time is earlier than its start_time crosses midnight
+    (night shift, e.g. 22:00 → 06:00); the attendance day is the day it starts.
+    """
     name = models.CharField(max_length=100)
     start_time = models.TimeField()
     end_time = models.TimeField()
     grace_period_minutes = models.PositiveIntegerField(
-        default=15, 
+        default=15,
         help_text="Allowed late minutes without penalty"
+    )
+    early_exit_grace_minutes = models.PositiveIntegerField(
+        default=15,
+        help_text="Leaving this many minutes early (or less) is not flagged",
+    )
+    weekend_days = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Python weekday numbers (Mon=0 … Sun=6). Empty = company default (Fri, Sat).",
     )
 
     class Meta:
@@ -60,6 +85,102 @@ class Shift(TimeStampedModel):
 
     def __str__(self):
         return f"{self.name} ({self.start_time} - {self.end_time})"
+
+    @property
+    def crosses_midnight(self):
+        return self.end_time <= self.start_time
+
+    @property
+    def duration_hours(self):
+        start = self.start_time.hour * 60 + self.start_time.minute
+        end = self.end_time.hour * 60 + self.end_time.minute
+        if end <= start:
+            end += 24 * 60
+        return (end - start) / 60
+
+
+class WorkLocation(TimeStampedModel):
+    """
+    A physical site (branch / office / warehouse) with a GPS geofence.
+    Mobile punches are accepted only inside the radius of an allowed site.
+    """
+
+    name = models.CharField(max_length=150)
+    address = models.CharField(max_length=255, blank=True)
+    latitude = models.DecimalField(max_digits=9, decimal_places=6)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6)
+    radius_meters = models.PositiveIntegerField(
+        default=150, help_text="Geofence radius around the point"
+    )
+    wifi_bssids = models.JSONField(
+        default=list,
+        blank=True,
+        help_text="Optional list of office Wi-Fi access-point MACs (BSSID). "
+        "When set, being connected to one of them also counts as on-site.",
+    )
+    # the Google Maps link the point was taken from (opened from the location card)
+    map_url = models.URLField(max_length=1000, blank=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        db_table = "attendance_work_location"
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
+class Holiday(TimeStampedModel):
+    """Public / company holiday (one day or a range)."""
+
+    name = models.CharField(max_length=150)
+    date = models.DateField(db_index=True)
+    end_date = models.DateField(
+        null=True, blank=True, help_text="Last day for multi-day holidays (inclusive)"
+    )
+    is_paid = models.BooleanField(default=True)
+    description = models.TextField(blank=True)
+
+    class Meta:
+        db_table = "attendance_holiday"
+        ordering = ["date"]
+
+    def __str__(self):
+        return f"{self.name} ({self.date})"
+
+    @property
+    def last_day(self):
+        return self.end_date or self.date
+
+
+class ShiftAssignment(TimeStampedModel):
+    """
+    Assigns an employee a shift for a date range (rotations, Ramadan hours,
+    temporary night duty …). Overrides `Employee.shift` on the covered days;
+    when ranges overlap, the one that starts latest wins.
+    """
+
+    employee = models.ForeignKey(
+        "employees.Employee", on_delete=models.CASCADE, related_name="shift_assignments"
+    )
+    shift = models.ForeignKey(Shift, on_delete=models.CASCADE, related_name="assignments")
+    start_date = models.DateField(db_index=True)
+    end_date = models.DateField(null=True, blank=True, help_text="Inclusive; empty = open-ended")
+    note = models.CharField(max_length=255, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+
+    class Meta:
+        db_table = "attendance_shift_assignment"
+        ordering = ["-start_date"]
+        indexes = [models.Index(fields=["employee", "start_date"])]
+
+    def __str__(self):
+        return f"{self.employee} → {self.shift.name} ({self.start_date} – {self.end_date or '…'})"
+
+    def covers(self, d):
+        return self.start_date <= d and (self.end_date is None or d <= self.end_date)
 
 
 class BiometricRawLog(TimeStampedModel):
@@ -75,6 +196,7 @@ class BiometricRawLog(TimeStampedModel):
         CHECK_OUT = "CHECK_OUT", "Check Out"
         BREAK_START = "BREAK_START", "Break Start"
         BREAK_END = "BREAK_END", "Break End"
+        PUNCH = "PUNCH", "Punch (direction decided by order)"
 
     biometric_id = models.CharField(
         max_length=50,
@@ -126,8 +248,16 @@ class AttendanceRecord(TimeStampedModel):
         LATE = "LATE", "Late"
         HALF_DAY = "HALF_DAY", "Half Day"
         ON_LEAVE = "ON_LEAVE", "On Leave"
+        ON_MISSION = "ON_MISSION", "On Mission"
         HOLIDAY = "HOLIDAY", "Holiday"
         WEEKEND = "WEEKEND", "Weekend"
+
+    class Source(models.TextChoices):
+        BIOMETRIC = "BIOMETRIC", "Biometric device"
+        MOBILE = "MOBILE", "Mobile app"
+        MANUAL = "MANUAL", "Manual (HR)"
+        CORRECTION = "CORRECTION", "Approved correction request"
+        SYSTEM = "SYSTEM", "System"
 
     employee = models.ForeignKey(
         Employee,
@@ -188,6 +318,13 @@ class AttendanceRecord(TimeStampedModel):
         help_text="How many minutes early",
     )
 
+    check_in_source = models.CharField(max_length=20, choices=Source.choices, blank=True)
+    check_out_source = models.CharField(max_length=20, choices=Source.choices, blank=True)
+    excused_minutes = models.PositiveIntegerField(
+        default=0,
+        help_text="Minutes covered by approved permission requests (not penalised)",
+    )
+
     # ─── Remarks ───────────────────────────────────────────────────────────
     remarks = models.TextField(
         blank=True,
@@ -239,3 +376,50 @@ class AttendanceBreak(TimeStampedModel):
 
     def __str__(self):
         return f"Break: {self.break_start} - {self.break_end or 'ongoing'}"
+
+
+class MobilePunch(TimeStampedModel):
+    """
+    Every check-in / check-out attempt made from the mobile app — accepted or
+    rejected — with the evidence used to decide (GPS, device, selfie).
+    """
+
+    class PunchType(models.TextChoices):
+        CHECK_IN = "CHECK_IN", "Check In"
+        CHECK_OUT = "CHECK_OUT", "Check Out"
+
+    class Result(models.TextChoices):
+        ACCEPTED = "ACCEPTED", "Accepted"
+        REJECTED = "REJECTED", "Rejected"
+
+    employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name="mobile_punches")
+    punch_type = models.CharField(max_length=10, choices=PunchType.choices)
+    timestamp = models.DateTimeField(db_index=True, help_text="Server time of the punch")
+    device = models.ForeignKey(
+        "accounts.MobileDevice", on_delete=models.SET_NULL, null=True, blank=True, related_name="punches"
+    )
+    latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    accuracy_meters = models.FloatField(null=True, blank=True)
+    is_mock_location = models.BooleanField(default=False, help_text="Reported by the OS as a fake GPS fix")
+    wifi_bssid = models.CharField(max_length=32, blank=True)
+    location = models.ForeignKey(
+        WorkLocation, on_delete=models.SET_NULL, null=True, blank=True, related_name="punches"
+    )
+    distance_meters = models.FloatField(null=True, blank=True, help_text="Distance to the matched/nearest site")
+    selfie = models.ImageField(upload_to="attendance/selfies/%Y/%m/", null=True, blank=True)
+    result = models.CharField(max_length=10, choices=Result.choices, db_index=True)
+    rejection_reason = models.CharField(max_length=50, blank=True)
+    rejection_message = models.CharField(max_length=255, blank=True)
+    attendance = models.ForeignKey(
+        AttendanceRecord, on_delete=models.SET_NULL, null=True, blank=True, related_name="mobile_punches"
+    )
+    note = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        db_table = "attendance_mobile_punch"
+        ordering = ["-timestamp"]
+        indexes = [models.Index(fields=["employee", "timestamp"])]
+
+    def __str__(self):
+        return f"{self.employee.employee_id} {self.punch_type} {self.result} @ {self.timestamp}"

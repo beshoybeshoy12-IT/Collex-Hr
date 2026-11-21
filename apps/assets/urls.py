@@ -6,6 +6,7 @@ from . import views
 app_name = "assets"
 router = DefaultRouter()
 router.register(r"categories", views.AssetCategoryViewSet, basename="asset-category")
+router.register(r"stores", views.AssetStoreViewSet, basename="asset-store")
 router.register(r"assignments", views.AssetAssignmentViewSet, basename="asset-assignment")
 router.register(r"", views.AssetViewSet, basename="asset")
 

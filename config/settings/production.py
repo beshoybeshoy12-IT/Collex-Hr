@@ -8,6 +8,14 @@ from .base import *  # noqa: F401, F403
 
 DEBUG = False
 
+CORS_ALLOW_ALL_ORIGINS = env.bool("CORS_ALLOW_ALL_ORIGINS", default=False)  # noqa: F405
+
+# Behind a reverse proxy (nginx) that terminates TLS
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=[])  # noqa: F405
+
+(BASE_DIR / "logs").mkdir(exist_ok=True)  # noqa: F405
+
 # ─── Security ──────────────────────────────────────────────────────────────────
 SECURE_BROWSER_XSS_FILTER = True
 SECURE_CONTENT_TYPE_NOSNIFF = True

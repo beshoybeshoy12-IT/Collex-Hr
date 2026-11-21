@@ -17,6 +17,22 @@ INSTALLED_APPS += [  # noqa: F405
 
 INTERNAL_IPS = ["127.0.0.1"]
 
+# Host used by the Django/DRF test client
+ALLOWED_HOSTS += ["testserver"]  # noqa: F405
+
+# The mobile app on phones in the same Wi-Fi reaches this machine by its LAN
+# address (e.g. http://192.168.1.10:8055): allow this machine's own IPv4s.
+def _lan_ips():
+    import socket
+
+    try:
+        return {ip for *_, (ip, *_) in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)}
+    except OSError:
+        return set()
+
+
+ALLOWED_HOSTS += sorted(_lan_ips() - set(ALLOWED_HOSTS))  # noqa: F405
+
 # Allow browsable API in development
 REST_FRAMEWORK["DEFAULT_RENDERER_CLASSES"] = [  # noqa: F405
     "rest_framework.renderers.JSONRenderer",
@@ -30,6 +46,9 @@ EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
 REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"] = {  # noqa: F405
     "anon": "1000/minute",
     "user": "5000/minute",
+    "login": "1000/minute",
+    "otp": "1000/minute",
+    "punch": "1000/minute",
 }
 
 # Logging

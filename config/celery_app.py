@@ -4,7 +4,12 @@ Celery Configuration for HRMS.
 Handles:
 - Monthly payroll generation (heavy computation)
 - Biometric device data syncing (scheduled)
-- Email notifications (async)
+- Attendance day closing, reminders, document expiry, greetings
+- Push notifications (async)
+
+Run with a real broker (CELERY_BROKER_URL=redis://...) plus:
+    celery -A config worker -l info -Q celery,payroll,biometric,attendance,notifications
+    celery -A config beat -l info
 """
 
 import os
@@ -25,25 +30,56 @@ app.autodiscover_tasks()
 
 # ─── Periodic Task Schedule (Celery Beat) ──────────────────────────────────────
 app.conf.beat_schedule = {
-    # 1. Sync Biometric Devices Every 24 Hours at 11:30 PM
-    'sync-zkteco-daily': {
-        'task': 'apps.attendance.tasks.sync_biometric_devices',
-        'schedule': crontab(hour=23, minute=30),
-        'options': {"queue": "biometric"},
+    # Pull punches from biometric devices every 15 minutes
+    "sync-biometric-devices": {
+        "task": "apps.attendance.tasks.sync_biometric_devices",
+        "schedule": crontab(minute="*/15"),
+        "options": {"queue": "biometric"},
     },
-    
-    # 2. Auto-mark absentees & generate daily summaries at 11:50 PM
-    'mark-absent-daily': {
-        'task': 'apps.attendance.tasks.mark_absent_employees',
-        'schedule': crontab(hour=23, minute=50),
-        'options': {"queue": "attendance"},
+    # Close yesterday: absent / leave / holiday / missing check-out (after night shifts end)
+    "close-attendance-day": {
+        "task": "apps.attendance.tasks.mark_absent_employees",
+        "schedule": crontab(hour=9, minute=0),
+        "options": {"queue": "attendance"},
     },
-    
-    # 3. Process Payroll on the 28th of every month at 2:00 AM 
-    'generate-monthly-payroll': {
-        'task': 'apps.payroll.tasks.generate_monthly_payroll',
-        'schedule': crontab(day_of_month='28', hour=2, minute=0),
-        'options': {"queue": "payroll"},
+    # "You haven't checked in" push reminders
+    "remind-missing-check-in": {
+        "task": "apps.attendance.tasks.remind_missing_check_in",
+        "schedule": crontab(minute="*/15"),
+        "options": {"queue": "attendance"},
+    },
+    # Process Payroll on the 28th of every month at 2:00 AM
+    "generate-monthly-payroll": {
+        "task": "apps.payroll.tasks.generate_monthly_payroll",
+        "schedule": crontab(day_of_month="28", hour=2, minute=0),
+        "options": {"queue": "payroll"},
+    },
+    "publish-scheduled-announcements": {
+        "task": "apps.notifications.tasks.publish_due_announcements",
+        "schedule": crontab(minute="*/5"),
+        "options": {"queue": "notifications"},
+    },
+    "sync-employee-actions": {
+        "task": "apps.employees.tasks.sync_employee_actions",
+        "schedule": crontab(hour=0, minute=10),
+    },
+    # requests waiting too long at a manager become decidable by the next head up
+    "escalate-pending-approvals": {
+        "task": "apps.employees.tasks.escalate_pending_approvals",
+        "schedule": crontab(minute="*/30"),
+    },
+    "notify-expiring-documents": {
+        "task": "apps.employees.tasks.notify_expiring_documents",
+        "schedule": crontab(hour=8, minute=0),
+    },
+    "celebration-greetings": {
+        "task": "apps.employees.tasks.send_celebration_greetings",
+        "schedule": crontab(hour=9, minute=30),
+        "options": {"queue": "notifications"},
+    },
+    "allocate-leave-balances": {
+        "task": "apps.leaves.tasks.allocate_new_year_balances",
+        "schedule": crontab(month_of_year=1, day_of_month=1, hour=0, minute=30),
     },
 }
 

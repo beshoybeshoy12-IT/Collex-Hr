@@ -37,7 +37,6 @@ interface DataTableProps<TData, TValue> {
 export function DataTable<TData, TValue>({
   columns,
   data,
-  searchKey,
   searchPlaceholder = "Search...",
   pageSize = 10,
   isLoading = false,
@@ -65,12 +64,12 @@ export function DataTable<TData, TValue>({
       {/* Search Bar */}
       <div className="flex items-center gap-4">
         <div className="relative flex-1 max-w-sm">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+          <Search className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
           <Input
             placeholder={searchPlaceholder}
             value={globalFilter}
             onChange={(e) => setGlobalFilter(e.target.value)}
-            className="pl-10"
+            className="ps-10"
           />
         </div>
         <p className="text-sm text-slate-500">
@@ -88,7 +87,7 @@ export function DataTable<TData, TValue>({
                   {headerGroup.headers.map((header) => (
                     <th
                       key={header.id}
-                      className="h-12 px-4 text-left text-xs font-semibold uppercase tracking-wider text-slate-400"
+                      className="h-12 px-4 text-start text-xs font-semibold uppercase tracking-wider text-slate-400"
                     >
                       {header.isPlaceholder ? null : (
                         <div
